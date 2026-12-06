@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulador de Presupuesto Personal</title>
+<style>
+/* TEMA 1: Variables CSS en :root. Centralizan colores y estilos reutilizables. */
+:root{--fondo:#f1f5f9;--blanco:#fff;--texto:#172b42;--primario:#2459a6;--ingreso:#087b49;--gasto:#b42335;--borde:#d5dfe9;--radio:12px;--espacio:16px}
+*{box-sizing:border-box}body{margin:0;background:var(--fondo);color:var(--texto);font-family:Arial,sans-serif}header{background:#142b49;color:white;padding:30px 20px}header div,main{max-width:1000px;margin:auto}h1{margin:0 0 10px;font-size:clamp(24px,4vw,36px)}header p{margin:0}main{padding:24px 16px}h2{font-size:20px;margin:0 0 18px}
+/* TEMA 2: CSS Grid. Distribuye las tarjetas en columnas adaptables. */
+.resumen{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:var(--espacio);margin-bottom:24px}
+.tarjeta,.panel{background:var(--blanco);padding:22px;border:1px solid var(--borde);border-radius:var(--radio);box-shadow:0 3px 12px #142b4909}.tarjeta span{display:block;font-size:14px}.tarjeta strong{display:block;font-size:clamp(20px,3vw,28px);margin-top:12px;overflow-wrap:anywhere}.positivo{color:var(--ingreso)}.negativo{color:var(--gasto)}
+/* TEMA 3: Flexbox. Alinea y distribuye controles en una fila flexible. */
+form,.barra,.movimiento{display:flex;gap:var(--espacio);flex-wrap:wrap;align-items:center}form{align-items:flex-end}.campo{flex:1 1 160px;min-width:0}label{display:block;font-size:14px;font-weight:bold;margin-bottom:8px}input,select,button{font:inherit;border:1px solid var(--borde);border-radius:8px;padding:11px;max-width:100%}input,select{width:100%;background:white;color:var(--texto)}button{background:var(--primario);color:white;border:0;cursor:pointer;font-weight:bold}button:hover{filter:brightness(.92)}:focus-visible{outline:3px solid #779cdb;outline-offset:2px}.panel{margin-bottom:24px}.barra{justify-content:space-between}.barra h2{margin:0}.barra select{width:auto}.movimiento{padding:15px 0;border-bottom:1px solid var(--borde);justify-content:space-between}.detalle{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}.detalle small{display:block;color:#536578;margin-top:6px}.eliminar{background:#fbe9ec;color:var(--gasto);font-size:13px}.mensaje{min-height:1.3em;margin:12px 0 0;font-size:14px}.vacio{color:#536578;text-align:center;padding:20px}footer{text-align:center;color:#536578;padding:0 16px 24px;font-size:13px}@media(max-width:520px){form button{width:100%}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<header><div><h1>Simulador de Presupuesto</h1><p>Controla tus ingresos, gastos y saldo disponible.</p></div></header>
+<main>
+<section class="resumen" aria-label="Resumen financiero">
+<div class="tarjeta"><span>Ingresos totales</span><strong class="positivo" id="ingresos">$0.00</strong></div>
+<div class="tarjeta"><span>Gastos totales</span><strong class="negativo" id="gastos">$0.00</strong></div>
+<div class="tarjeta"><span>Saldo disponible</span><strong id="saldo">$0.00</strong></div>
+</section>
+<section class="panel"><h2>Registrar movimiento</h2>
+<form id="formulario" novalidate>
+<div class="campo"><label for="descripcion">Descripción</label><input id="descripcion" maxlength="100" placeholder="Ej. Sueldo" required></div>
+<div class="campo"><label for="tipo">Tipo</label><select id="tipo"><option value="ingreso">Ingreso</option><option value="gasto">Gasto</option></select></div>
+<div class="campo"><label for="monto">Monto (MXN)</label><input id="monto" type="number" min="0.01" max="999999999" step="0.01" placeholder="0.00" required></div>
+<button type="submit">Agregar</button></form><p id="mensaje" class="mensaje" role="status" aria-live="polite"></p></section>
+<section class="panel"><div class="barra"><h2>Historial de movimientos</h2><select id="filtro" aria-label="Filtrar historial"><option value="todos">Todos</option><option value="ingreso">Ingresos</option><option value="gasto">Gastos</option></select></div><div id="historial"></div></section>
+</main><footer>Simulador de presupuesto personal · HTML, CSS y JavaScript</footer>
+<script>
+'use strict';
+const CLAVE = 'presupuesto-movimientos-v1';
+const $ = id => document.getElementById(id);
+const formato = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const dinero = centavos => formato.format(centavos / 100);
+let movimientos = [];
+function mensaje(texto, error = false){$('mensaje').textContent=texto;$('mensaje').className='mensaje '+(error?'negativo':'positivo');}
+// TEMA 4: localStorage con JSON. JSON.parse convierte el texto almacenado en un arreglo.
+try {
+ const datos = JSON.parse(localStorage.getItem(CLAVE) || '[]');
+ if(!Array.isArray(datos) || !datos.every(m=>m && typeof m.id==='string' && typeof m.descripcion==='string' && ['ingreso','gasto'].includes(m.tipo) && Number.isSafeInteger(m.centavos) && m.centavos>0 && typeof m.fecha==='string')) throw new Error('Datos inválidos');
+ movimientos=datos;
+} catch(error){mensaje('No se pudo recuperar el historial guardado.',true);}
+function guardar(nuevos){
+ // JSON.stringify convierte el arreglo en texto para almacenarlo en el navegador.
+ try{localStorage.setItem(CLAVE,JSON.stringify(nuevos));movimientos=nuevos;return true;}
+ catch(error){mensaje('No se pudo guardar el movimiento en el navegador.',true);return false;}
+}
+function renderizar(){
+ // TEMA 5: .filter() selecciona los movimientos que cumplen una condición.
+ // TEMA 6: .reduce() acumula los montos y obtiene un total.
+ const ingresos=movimientos.filter(m=>m.tipo==='ingreso').reduce((total,m)=>total+m.centavos,0);
+ const gastos=movimientos.filter(m=>m.tipo==='gasto').reduce((total,m)=>total+m.centavos,0);
+ $('ingresos').textContent=dinero(ingresos);$('gastos').textContent=dinero(gastos);
+ $('saldo').textContent=dinero(ingresos-gastos);$('saldo').className=ingresos>=gastos?'positivo':'negativo';
+ const filtro=$('filtro').value;
+ const visibles=movimientos.filter(m=>filtro==='todos'||m.tipo===filtro);
+ // TEMA 7: .map() transforma cada objeto en un elemento HTML del historial.
+ // textContent evita interpretar descripciones del usuario como código HTML.
+ const filas=visibles.map(m=>{
+  const fila=document.createElement('div');fila.className='movimiento';
+  const detalle=document.createElement('div');detalle.className='detalle';
+  const nombre=document.createElement('strong');nombre.textContent=m.descripcion;
+  const fecha=document.createElement('small');fecha.textContent=(m.tipo==='ingreso'?'Ingreso':'Gasto')+' · '+new Date(m.fecha).toLocaleString('es-MX');
+  detalle.append(nombre,fecha);
+  const monto=document.createElement('strong');monto.className=m.tipo==='ingreso'?'positivo':'negativo';monto.textContent=(m.tipo==='ingreso'?'+':'−')+dinero(m.centavos);
+  const boton=document.createElement('button');boton.type='button';boton.className='eliminar';boton.textContent='Eliminar';boton.setAttribute('aria-label','Eliminar '+m.descripcion);
+  boton.addEventListener('click',()=>{if(guardar(movimientos.filter(item=>item.id!==m.id))){renderizar();mensaje('Movimiento eliminado.');}});
+  fila.append(detalle,monto,boton);return fila;
+ });
+ $('historial').replaceChildren(...filas);
+ if(!filas.length){const p=document.createElement('p');p.className='vacio';p.textContent='No hay movimientos para mostrar.';$('historial').append(p);}
+}
+$('formulario').addEventListener('submit',evento=>{
+ evento.preventDefault();
+ const descripcion=$('descripcion').value.trim();const tipo=$('tipo').value;const monto=$('monto').valueAsNumber;
+ // TEMA 8: Validación sin alert(). Se muestran mensajes dentro de la página.
+ if(!descripcion){mensaje('Escribe una descripción.',true);$('descripcion').focus();return;}
+ if(!['ingreso','gasto'].includes(tipo)){mensaje('Selecciona un tipo válido.',true);return;}
+ if(!Number.isFinite(monto)||monto<=0||monto>999999999||$('monto').validity.stepMismatch){mensaje('Ingresa un monto positivo válido, con máximo dos decimales.',true);$('monto').focus();return;}
+ // Los montos se guardan en centavos enteros para evitar errores de redondeo.
+ const nuevo={id:globalThis.crypto?.randomUUID?.() || Date.now()+'-'+Math.random(),descripcion,tipo,centavos:Math.round(monto*100),fecha:new Date().toISOString()};
+ if(guardar([nuevo,...movimientos])){$('formulario').reset();$('filtro').value='todos';renderizar();mensaje('Movimiento registrado correctamente.');$('descripcion').focus();}
+});
+$('filtro').addEventListener('change',renderizar);
+renderizar();
+</script>
+</body>
+</html>
